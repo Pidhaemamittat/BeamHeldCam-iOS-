@@ -13,9 +13,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
-
       - name: Build (unsigned)
         run: |
           xcodebuild \
@@ -27,7 +24,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            CONFIGURATION_BUILD_DIR=$PWD/build \
+            CONFIGURATION_BUILD_DIR="$PWD/build" \
             build
 
       - name: Package IPA
