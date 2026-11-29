@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Camera permission required for ARKit -->
+    <key>NSCameraUsageDescription</key>
+    <string>BeamHeld.cam uses your camera to track 6-DOF movement via ARKit and send it to BeamNG.drive over Wi-Fi.</string>
+
+    <!-- Local network access (UDP to BeamNG PC) -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>BeamHeld.cam sends camera pose data to your PC running BeamNG.drive over your local Wi-Fi network.</string>
+
+    <!-- Bonjour services needed for local network permission on iOS 14+ -->
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_beamheld._udp</string>
+    </array>
+
+    <!-- Allow arbitrary loads for local IP communication -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+
+    <!-- App identity -->
+    <key>CFBundleName</key>
+    <string>BeamHeld.cam</string>
+    <key>CFBundleDisplayName</key>
+    <string>BeamHeld.cam</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.beamheld.cam.ios</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+
+    <!-- iOS deployment target -->
+    <key>MinimumOSVersion</key>
+    <string>16.0</string>
+
+    <!-- Supported device orientations -->
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+
+    <!-- Scene configuration for SwiftUI -->
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key>
+        <false/>
+        <key>UISceneConfigurations</key>
+        <dict/>
+    </dict>
+
+    <!-- Required device capabilities -->
+    <key>UIRequiredDeviceCapabilities</key>
+    <array>
+        <string>arkit</string>
+    </array>
+
+    <key>UILaunchScreen</key>
+    <dict/>
+</dict>
+</plist>
