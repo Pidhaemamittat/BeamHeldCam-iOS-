@@ -1,11 +1,12 @@
 import SwiftUI
+import UIKit
 
 /// Main view: connection panel + live status + advanced HUD.
 struct ContentView: View {
 
     // MARK: - Settings (persisted)
     @AppStorage("serverIP")   private var serverIP: String = ""
-    @AppStorage("serverPort") private var serverPort: String = "5555"
+    @AppStorage("beamPort")   private var serverPort: String = "47821"
     @AppStorage("invertX")    private var invertX: Bool = false
     @AppStorage("invertY")    private var invertY: Bool = false
     @AppStorage("invertZ")    private var invertZ: Bool = false
@@ -18,11 +19,14 @@ struct ContentView: View {
 
     @State private var showAdvanced = false
     @State private var testFlash    = false
+    @State private var holdFlag     = HoldBox()
+    @State private var livePose     = PoseData(x: 0, y: 0, z: 0,
+                                               qx: 0, qy: 0, qz: 0, qw: 1,
+                                               modTrackingState: "GYRO")
 
     var body: some View {
         NavigationView {
             ZStack {
-                // Background gradient
                 LinearGradient(
                     colors: [Color(hex: "0d0d1a"), Color(hex: "1a1a2e")],
                     startPoint: .top, endPoint: .bottom
@@ -30,29 +34,19 @@ struct ContentView: View {
 
                 ScrollView {
                     VStack(spacing: 20) {
-
-                        // ── Logo / Title ──────────────────────────────
                         headerView
-
-                        // ── Status pills ──────────────────────────────
                         statusRow
-
-                        // ── Connection panel ─────────────────────────
                         connectionPanel
-
-                        // ── Control buttons ───────────────────────────
+                        if udp.isConnected && !udp.isModAcked {
+                            waitingHintBanner
+                        }
                         controlButtons
-
-                        // ── Advanced HUD ──────────────────────────────
                         if showAdvanced {
                             advancedHUD
                         }
-
-                        // ── Pose live readout ─────────────────────────
                         if udp.isConnected {
                             liveReadout
                         }
-
                         Spacer(minLength: 40)
                     }
                     .padding()
@@ -61,24 +55,43 @@ struct ContentView: View {
             .navigationBarHidden(true)
         }
         .navigationViewStyle(.stack)
-        .onAppear { ar.startSession() }
-        .onChange(of: invertX) { ar.invertX = $0 }
-        .onChange(of: invertY) { ar.invertY = $0 }
-        .onChange(of: invertZ) { ar.invertZ = $0 }
-        .onChange(of: gyroOnly) { ar.gyroOnly = $0 }
-        .onDisappear { ar.stopSession(); udp.disconnect() }
-        // Wire AR → UDP
-        .onAppear {
-            ar.onPose = { [weak ar] pose in
-                guard let ar = ar, !ar.holdCamera else { return }
-                self.udp.sendPose(
-                    x: pose.x, y: pose.y, z: pose.z,
-                    qx: pose.qx, qy: pose.qy, qz: pose.qz, qw: pose.qw
-                )
-            }
-            ar.holdCamera = holdCamera
+        .onAppear { setupSession() }
+        .onChange(of: invertX) { val in ar.invertX = val }
+        .onChange(of: invertY) { val in ar.invertY = val }
+        .onChange(of: invertZ) { val in ar.invertZ = val }
+        .onChange(of: gyroOnly) { val in ar.gyroOnly = val }
+        .onChange(of: holdCamera) { val in holdFlag.isHeld = val }
+        .onChange(of: udp.isConnected) { connected in
+            UIApplication.shared.isIdleTimerDisabled = connected
         }
-        .onChange(of: holdCamera) { ar.holdCamera = $0 }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            ar.stopSession()
+            udp.disconnect()
+        }
+    }
+
+    // MARK: - Setup
+    private func setupSession() {
+        ar.invertX = invertX
+        ar.invertY = invertY
+        ar.invertZ = invertZ
+        ar.gyroOnly = gyroOnly
+        holdFlag.isHeld = holdCamera
+
+        ar.onPose = { [weak udp, weak holdFlag] pose in
+            DispatchQueue.main.async {
+                self.livePose = pose
+            }
+            guard let udp = udp, let holdFlag = holdFlag else { return }
+            udp.sendPose(
+                x: pose.x, y: pose.y, z: pose.z,
+                qx: pose.qx, qy: pose.qy, qz: pose.qz, qw: pose.qw,
+                trackingState: pose.modTrackingState,
+                hold: holdFlag.isHeld
+            )
+        }
+        ar.startSession()
     }
 
     // MARK: - Header
@@ -100,9 +113,9 @@ struct ContentView: View {
     // MARK: - Status row
     var statusRow: some View {
         HStack(spacing: 12) {
-            StatusPill(label: "Network",
+            StatusPill(label: "BeamNG",
                        value: udp.statusMessage,
-                       active: udp.isConnected)
+                       active: udp.isModAcked && udp.isModEnabled)
             StatusPill(label: "ARKit",
                        value: ar.trackingState,
                        active: ar.isTracking)
@@ -110,6 +123,26 @@ struct ContentView: View {
                        value: "\(udp.packetsPerSecond)",
                        active: udp.packetsPerSecond > 0)
         }
+    }
+
+    // MARK: - Waiting hint
+    var waitingHintBanner: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Waiting for BeamNG reply (UDP \(serverPort))")
+                .font(.caption.bold())
+                .foregroundColor(Color(hex: "facc15"))
+            Text("Make sure BeamNG is in Freeroam with BeamHeld.cam mod enabled, PC & iPhone are on the same Wi-Fi, and Windows Firewall allows UDP port \(serverPort).")
+                .font(.caption2)
+                .foregroundColor(.gray)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color(hex: "facc15").opacity(0.1))
+        .cornerRadius(12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Color(hex: "facc15").opacity(0.35), lineWidth: 1)
+        )
     }
 
     // MARK: - Connection panel
@@ -132,7 +165,7 @@ struct ContentView: View {
                 TextField("Port", text: $serverPort)
                     .keyboardType(.numberPad)
                     .padding(10)
-                    .frame(width: 70)
+                    .frame(width: 78)
                     .background(Color.white.opacity(0.08))
                     .cornerRadius(10)
                     .foregroundColor(.white)
@@ -165,18 +198,28 @@ struct ContentView: View {
 
     // MARK: - Control buttons
     var controlButtons: some View {
-        HStack(spacing: 12) {
-            // Hold toggle
-            Button {
-                holdCamera.toggle()
-            } label: {
-                Label(holdCamera ? "HELD (frozen)" : "Hold",
-                      systemImage: holdCamera ? "lock.fill" : "lock.open")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(BeamButtonStyle(color: holdCamera ? Color(hex: "facc15") : Color.white.opacity(0.2)))
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Button {
+                    holdCamera.toggle()
+                } label: {
+                    Label(holdCamera ? "HELD" : "Hold",
+                          systemImage: holdCamera ? "lock.fill" : "lock.open")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(BeamButtonStyle(color: holdCamera ? Color(hex: "facc15") : Color.white.opacity(0.2)))
 
-            // Advanced toggle
+                Button {
+                    udp.requestRecenter()
+                } label: {
+                    Label("Recenter", systemImage: "scope")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(BeamButtonStyle(color: Color.white.opacity(0.2)))
+                .disabled(!udp.isConnected)
+                .opacity(udp.isConnected ? 1 : 0.4)
+            }
+
             Button {
                 withAnimation { showAdvanced.toggle() }
             } label: {
@@ -205,13 +248,13 @@ struct ContentView: View {
                 Text("Troubleshooting Tips")
                     .font(.subheadline.bold())
                     .foregroundColor(.white)
-                Text("• Camera rotates wrong → toggle Invert axes until it matches.")
+                Text("• Default mod port is 47821 (check BeamHeld.cam Advanced in BeamNG).")
                     .font(.caption).foregroundColor(.gray)
-                Text("• No motion → check Wi-Fi, same subnet, port 5555 open in firewall.")
+                Text("• Waiting BeamNG → allow UDP port 47821 in Windows Firewall and verify ipconfig IP.")
+                    .font(.caption).foregroundColor(.gray)
+                Text("• Camera rotates wrong → run the Calibration Wizard in BeamNG's PhoneCam Advanced app or toggle Invert axes.")
                     .font(.caption).foregroundColor(.gray)
                 Text("• Jitter → enable Gyro-Only for smoother rotation.")
-                    .font(.caption).foregroundColor(.gray)
-                Text("• ARKit lost → keep camera moving gently to re-initialize.")
                     .font(.caption).foregroundColor(.gray)
             }
         }
@@ -223,11 +266,9 @@ struct ContentView: View {
     }
 
     // MARK: - Live readout
-    @State private var livePose: PoseData = PoseData(x:0,y:0,z:0,qx:0,qy:0,qz:1,qw:0)
-
     var liveReadout: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Live Pose", systemImage: "waveform.path.ecg")
+            Label("Live Pose (\(livePose.modTrackingState))", systemImage: "waveform.path.ecg")
                 .font(.headline).foregroundColor(.white)
             Text(String(format: "Pos  X: %+.3f  Y: %+.3f  Z: %+.3f",
                         livePose.x, livePose.y, livePose.z))
@@ -236,18 +277,10 @@ struct ContentView: View {
                         livePose.qx, livePose.qy, livePose.qz, livePose.qw))
                 .font(.system(.caption, design: .monospaced)).foregroundColor(Color(hex: "00d4ff"))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(Color.black.opacity(0.3))
         .cornerRadius(12)
-        .onAppear {
-            ar.onPose = { pose in
-                DispatchQueue.main.async { self.livePose = pose }
-                if !self.holdCamera {
-                    self.udp.sendPose(x: pose.x, y: pose.y, z: pose.z,
-                                      qx: pose.qx, qy: pose.qy, qz: pose.qz, qw: pose.qw)
-                }
-            }
-        }
     }
 
     // MARK: - Actions
@@ -255,7 +288,7 @@ struct ContentView: View {
         if udp.isConnected {
             udp.disconnect()
         } else {
-            let p = UInt16(serverPort) ?? 5555
+            let p = UInt16(serverPort.trimmingCharacters(in: .whitespaces)) ?? UDPSender.defaultPort
             udp.connect(to: serverIP, port: p)
         }
     }
@@ -265,6 +298,10 @@ struct ContentView: View {
         udp.sendTestSequence()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { testFlash = false }
     }
+}
+
+private final class HoldBox {
+    var isHeld: Bool = false
 }
 
 // MARK: - Status Pill
@@ -282,7 +319,8 @@ struct StatusPill: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
-        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 8)
         .padding(.vertical, 8)
         .background(active ? Color(hex: "00d4ff").opacity(0.12) : Color.white.opacity(0.07))
         .cornerRadius(10)
